@@ -1,0 +1,100 @@
+// ════════════════════════════════════════════
+// 김직선 더블비 전략 — 웹훅 알림
+// TradingView Pine Script v5
+// 사용법: 인디케이터 추가 후 알림 생성 → Webhook URL 입력
+// ════════════════════════════════════════════
+//@version=5
+indicator("김직선 더블비 알림", overlay=true, max_labels_count=50)
+
+// ── 볼린저밴드 ──────────────────────────────
+[bb20u, bb20m, bb20l] = ta.bb(close, 20, 2)   // BB20/2 종가 기준
+[bb4u,  bb4m,  bb4l]  = ta.bb(open,  4, 4)    // BB4/4  시가 기준
+
+// ── SMA20 방향 (3봉 전과 비교) ─────────────
+sma20     = ta.sma(close, 20)
+dir_diff  = sma20 - sma20[3]
+dir_up    = dir_diff > 2
+dir_down  = dir_diff < -2
+dir_txt   = dir_down ? "하방" : dir_up ? "상방" : "중립"
+
+// ── 신호 조건 (margin = 4pt) ────────────────
+mg  = 4.0
+u20 = high >= bb20u - mg
+u4  = high >= bb4u  - mg
+d20 = low  <= bb20l + mg
+d4  = low  <= bb4l  + mg
+mid = (high + low) / 2.0
+
+// 하방 신호
+double_short   = dir_down and u20 and u4
+single_short   = dir_down and (u20 or u4) and not (u20 and u4)
+breakout_short = dir_down and close <= bb20l
+reversal_long  = dir_down and (d20 or d4) and close >= mid
+
+// 상방 신호
+double_long    = dir_up and d20 and d4
+single_long    = dir_up and (d20 or d4) and not (d20 and d4)
+breakout_long  = dir_up and close >= bb20u
+reversal_short = dir_up and (u20 or u4) and close <= mid
+
+// ── 차트 표시 ───────────────────────────────
+plot(bb20u, "BB20 상단", color=color.new(color.red,   60), linewidth=1)
+plot(bb20l, "BB20 하단", color=color.new(color.green, 60), linewidth=1)
+plot(bb4u,  "BB4 상단",  color=color.new(color.red,   30), linewidth=1, style=plot.style_circles)
+plot(bb4l,  "BB4 하단",  color=color.new(color.green, 30), linewidth=1, style=plot.style_circles)
+
+// 신호 마커
+plotshape(double_short,   "더블비 숏", shape.triangledown, location.abovebar, color.red,    size=size.small)
+plotshape(double_long,    "더블비 롱", shape.triangleup,   location.belowbar, color.green,  size=size.small)
+plotshape(single_short,   "원비 숏",   shape.triangledown, location.abovebar, color.orange, size=size.tiny)
+plotshape(single_long,    "원비 롱",   shape.triangleup,   location.belowbar, color.lime,   size=size.tiny)
+plotshape(breakout_short, "돌파 숏",   shape.xcross,       location.abovebar, color.maroon, size=size.small)
+plotshape(breakout_long,  "돌파 롱",   shape.xcross,       location.belowbar, color.teal,   size=size.small)
+plotshape(reversal_long,  "변곡 롱",   shape.circle,       location.belowbar, color.aqua,   size=size.tiny)
+plotshape(reversal_short, "변곡 숏",   shape.circle,       location.abovebar, color.fuchsia,size=size.tiny)
+
+// ── 웹훅 JSON 메시지 생성 ───────────────────
+price_str = str.tostring(math.round(close))
+bb20u_str = str.tostring(math.round(bb20u))
+bb20l_str = str.tostring(math.round(bb20l))
+bb4u_str  = str.tostring(math.round(bb4u))
+bb4l_str  = str.tostring(math.round(bb4l))
+time_str  = str.format_time(time, "MM/dd HH:mm", "UTC+9") + " KST"
+sym_str   = syminfo.ticker
+
+make_text(sig, sl, tp, cmd) =>
+    "[" + sym_str + "] " + time_str + "\n" +
+    "$" + price_str + " | " + dir_txt + "\n" +
+    sig + "\n" +
+    "SL " + sl + " / TP " + tp + "\n" +
+    "▶ " + cmd
+
+sl_long  = str.tostring(math.round(low  - 15))
+sl_short = str.tostring(math.round(high + 15))
+tp_long  = str.tostring(math.round(bb20u))
+tp_short = str.tostring(math.round(bb20l))
+
+// ── 알림 발생 ───────────────────────────────
+if double_short
+    alert('{"text":"' + make_text("🔥더블비 숏", sl_short, tp_short, "숏 진입해라") + '"}', alert.freq_once_per_bar_close)
+
+if double_long
+    alert('{"text":"' + make_text("🔥더블비 롱", sl_long, tp_long, "롱 진입해라") + '"}', alert.freq_once_per_bar_close)
+
+if single_short
+    alert('{"text":"' + make_text("⚡원비 숏", sl_short, tp_short, "숏 진입해라") + '"}', alert.freq_once_per_bar_close)
+
+if single_long
+    alert('{"text":"' + make_text("⚡원비 롱", sl_long, tp_long, "롱 진입해라") + '"}', alert.freq_once_per_bar_close)
+
+if breakout_short
+    alert('{"text":"' + make_text("💥돌파 숏", bb20l_str, tp_short, "숏 홀드해라") + '"}', alert.freq_once_per_bar_close)
+
+if breakout_long
+    alert('{"text":"' + make_text("💥돌파 롱", bb20u_str, tp_long, "롱 홀드해라") + '"}', alert.freq_once_per_bar_close)
+
+if reversal_long
+    alert('{"text":"' + make_text("🔄변곡 롱", sl_long, tp_long, "소량 롱. SMA 재확인") + '"}', alert.freq_once_per_bar_close)
+
+if reversal_short
+    alert('{"text":"' + make_text("🔄변곡 숏", sl_short, tp_short, "소량 숏. SMA 재확인") + '"}', alert.freq_once_per_bar_close)
